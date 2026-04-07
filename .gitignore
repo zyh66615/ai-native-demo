@@ -1,0 +1,9 @@
+.gocache/
+golang/snake-api/snake-api
+rust/snake-api/target/
+node/snake-api/node_modules/
+.DS_Store
+python/snake-api/__pycache__/
+*.pyc
+/.idea/
+/.vscode/

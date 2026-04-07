@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Arcade Grid Lab</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="page-shell">
+      <header class="hero">
+        <div class="hero-copy">
+          <p class="eyebrow">Realtime Game Backend Observatory</p>
+          <h1>Arcade Grid Lab</h1>
+          <p class="lead">
+            同时连接 Go、Python、Rust、Node 四套小游戏后端，实时对比游戏状态、反应力测试结果与资源占用。
+          </p>
+        </div>
+        <div class="hero-side">
+          <div class="hero-chip">4 Backends Live</div>
+          <div class="hero-chip">2 Games Active</div>
+          <div class="hero-chip">Realtime Metrics</div>
+        </div>
+      </header>
+
+      <section class="section">
+        <div class="section-head">
+          <div>
+            <p class="section-label">Service Wall</p>
+            <h2>后端实时资源监控</h2>
+          </div>
+          <p class="section-meta">每 1.5 秒刷新一次服务状态、CPU、内存、会话数和运行时信息。</p>
+        </div>
+        <div id="service-grid" class="service-grid"></div>
+      </section>
+
+      <section class="section game-section">
+        <div class="section-head sticky-head">
+          <div>
+            <p class="section-label">Snake Lab</p>
+            <h2>四后端独立贪吃蛇</h2>
+          </div>
+          <p class="section-meta">每张卡独立开局、暂停和转向，直接比较单个后端的行为与状态。</p>
+        </div>
+        <div id="snake-grid" class="game-grid"></div>
+      </section>
+
+      <section class="section game-section">
+        <div class="section-head sticky-head">
+          <div>
+            <p class="section-label">Reaction Lab</p>
+            <h2>变色响应测试与本地对照</h2>
+          </div>
+          <p class="section-meta">每个后端单独开始，色块变绿后直接点击。额外提供浏览器本地计时组做参考。</p>
+        </div>
+        <div id="reaction-grid" class="game-grid reaction-grid"></div>
+      </section>
+    </div>
+
+    <script src="./app.js" type="module"></script>
+  </body>
+</html>
