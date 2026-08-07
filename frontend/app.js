@@ -581,8 +581,13 @@ function toggleTetrisPause() {
 }
 
 function handleTetrisKeydown(event) {
-  const tagName = document.activeElement?.tagName;
-  if (tagName === 'INPUT' || tagName === 'TEXTAREA') return;
+  const activeElement = document.activeElement;
+  const isEditable = activeElement?.matches('input, textarea, select, [contenteditable="true"]');
+  const isOutsideTetris = activeElement
+    && activeElement !== document.body
+    && !state.tetris.ui.tetrisCard.contains(activeElement);
+  if (isEditable || isOutsideTetris || state.tetris.status !== 'running') return;
+  if (event.key === ' ' && activeElement?.matches('button, a')) return;
   if (event.key === 'ArrowLeft') {
     event.preventDefault();
     moveTetris(-1, 0);
