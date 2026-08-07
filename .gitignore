@@ -10,3 +10,4 @@ python/snake-api/__pycache__/
 .serena/
 .agents/
 .codex-plugins/
+skills-lock.json
