@@ -7,3 +7,7 @@ python/snake-api/__pycache__/
 *.pyc
 /.idea/
 /.vscode/
+.serena/
+.agents/
+.codex-plugins/
+skills-lock.json

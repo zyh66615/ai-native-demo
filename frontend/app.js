@@ -15,10 +15,60 @@ const snakeTickMs = 220;
 const metricsTickMs = 1500;
 const reactionPollMs = 120;
 const boardSize = 12;
+const tetrisWidth = 10;
+const tetrisHeight = 20;
+const tetrisPreviewSize = 4;
+const tetrisBaseTickMs = 720;
+
+const tetrisPieces = {
+  I: [
+    [[0, 1], [1, 1], [2, 1], [3, 1]],
+    [[2, 0], [2, 1], [2, 2], [2, 3]],
+    [[0, 2], [1, 2], [2, 2], [3, 2]],
+    [[1, 0], [1, 1], [1, 2], [1, 3]],
+  ],
+  O: [
+    [[1, 0], [2, 0], [1, 1], [2, 1]],
+    [[1, 0], [2, 0], [1, 1], [2, 1]],
+    [[1, 0], [2, 0], [1, 1], [2, 1]],
+    [[1, 0], [2, 0], [1, 1], [2, 1]],
+  ],
+  T: [
+    [[1, 0], [0, 1], [1, 1], [2, 1]],
+    [[1, 0], [1, 1], [2, 1], [1, 2]],
+    [[0, 1], [1, 1], [2, 1], [1, 2]],
+    [[1, 0], [0, 1], [1, 1], [1, 2]],
+  ],
+  S: [
+    [[1, 0], [2, 0], [0, 1], [1, 1]],
+    [[1, 0], [1, 1], [2, 1], [2, 2]],
+    [[1, 1], [2, 1], [0, 2], [1, 2]],
+    [[0, 0], [0, 1], [1, 1], [1, 2]],
+  ],
+  Z: [
+    [[0, 0], [1, 0], [1, 1], [2, 1]],
+    [[2, 0], [1, 1], [2, 1], [1, 2]],
+    [[0, 1], [1, 1], [1, 2], [2, 2]],
+    [[1, 0], [0, 1], [1, 1], [0, 2]],
+  ],
+  J: [
+    [[0, 0], [0, 1], [1, 1], [2, 1]],
+    [[1, 0], [2, 0], [1, 1], [1, 2]],
+    [[0, 1], [1, 1], [2, 1], [2, 2]],
+    [[1, 0], [1, 1], [0, 2], [1, 2]],
+  ],
+  L: [
+    [[2, 0], [0, 1], [1, 1], [2, 1]],
+    [[1, 0], [1, 1], [1, 2], [2, 2]],
+    [[0, 1], [1, 1], [2, 1], [0, 2]],
+    [[0, 0], [1, 0], [1, 1], [1, 2]],
+  ],
+};
 
 const state = {
   snakeTimer: null,
   reactionTimer: null,
+  tetrisTimer: null,
   serviceMap: Object.fromEntries(
     services.map((service) => [service.id, {
       service,
@@ -38,11 +88,23 @@ const state = {
     timerId: null,
     state: null,
   },
+  tetris: {
+    ui: {},
+    board: [],
+    active: null,
+    nextPiece: null,
+    score: 0,
+    lines: 0,
+    level: 1,
+    status: 'idle',
+    tickMs: tetrisBaseTickMs,
+  },
 };
 
 const serviceGrid = document.querySelector('#service-grid');
 const snakeGrid = document.querySelector('#snake-grid');
 const reactionGrid = document.querySelector('#reaction-grid');
+const tetrisGrid = document.querySelector('#tetris-grid');
 
 function formatMemory(bytes) {
   if (!bytes) return '--';
@@ -223,6 +285,328 @@ function createFrontendReactionCard() {
     roundtripMs: reactionCard.querySelector('[data-role="roundtrip-ms"]'),
     checksum: reactionCard.querySelector('[data-role="checksum"]'),
   };
+}
+
+function createEmptyTetrisBoard() {
+  return Array.from({ length: tetrisHeight }, () => Array(tetrisWidth).fill(''));
+}
+
+function randomTetrisPiece() {
+  const keys = Object.keys(tetrisPieces);
+  return keys[Math.floor(Math.random() * keys.length)];
+}
+
+function getTetrisCells(piece, x, y, rotation) {
+  return tetrisPieces[piece][rotation].map(([dx, dy]) => ({ x: x + dx, y: y + dy }));
+}
+
+function canPlaceTetrisPiece(board, piece, x, y, rotation) {
+  return getTetrisCells(piece, x, y, rotation).every((cell) => (
+    cell.x >= 0
+    && cell.x < tetrisWidth
+    && cell.y >= 0
+    && cell.y < tetrisHeight
+    && !board[cell.y][cell.x]
+  ));
+}
+
+function spawnTetrisPiece(piece) {
+  return {
+    piece,
+    x: 3,
+    y: 0,
+    rotation: 0,
+  };
+}
+
+function syncTetrisTimer() {
+  if (state.tetrisTimer) {
+    clearInterval(state.tetrisTimer);
+    state.tetrisTimer = null;
+  }
+  if (state.tetris.status !== 'running') return;
+  state.tetrisTimer = setInterval(tickTetris, state.tetris.tickMs);
+}
+
+function createTetrisCard() {
+  const tetrisCard = document.createElement('article');
+  tetrisCard.className = 'panel game-card tetris-card';
+  tetrisCard.innerHTML = `
+    <div class="card-top">
+      <div>
+        <p class="card-label">Tetris Solo</p>
+        <h3 class="card-title">Frontend Local</h3>
+      </div>
+      <span class="tag tetris-status">Idle</span>
+    </div>
+    <p class="card-copy">方向键移动，↑ 旋转，↓ 软降，空格硬降。也可以直接点面板按钮操作。</p>
+    <div class="card-actions">
+      <button class="primary-btn" type="button" data-role="tetris-start-btn">开始 / 重开</button>
+      <button class="ghost-btn" type="button" data-role="tetris-pause-btn" disabled>暂停</button>
+    </div>
+    <div class="mini-stats result-stack">
+      <div class="mini-box"><span>Score</span><strong data-role="tetris-score">0</strong></div>
+      <div class="mini-box"><span>Lines</span><strong data-role="tetris-lines">0</strong></div>
+      <div class="mini-box"><span>Level</span><strong data-role="tetris-level">1</strong></div>
+      <div class="mini-box"><span>Next</span><strong data-role="tetris-next">--</strong></div>
+    </div>
+    <div class="tetris-shell">
+      <div class="tetris-stage">
+        <div class="tetris-board-wrap"><div class="tetris-board" data-role="tetris-board"></div></div>
+        <div class="tetris-control-grid">
+          <button class="tetris-btn" type="button" data-role="tetris-left">← 左移</button>
+          <button class="tetris-btn" type="button" data-role="tetris-right">右移 →</button>
+          <button class="tetris-btn" type="button" data-role="tetris-rotate">↑ 旋转</button>
+          <button class="tetris-btn" type="button" data-role="tetris-soft-drop">↓ 软降</button>
+          <button class="tetris-btn wide" type="button" data-role="tetris-hard-drop">空格硬降</button>
+        </div>
+      </div>
+      <div class="tetris-side">
+        <div class="next-board-wrap">
+          <p class="legend-title">下一块</p>
+          <div class="next-board" data-role="tetris-next-board"></div>
+        </div>
+        <div class="tetris-legend">
+          <p class="legend-title">操作提示</p>
+          <ul class="legend-list">
+            <li>消 1 到 4 行分别计 100 / 300 / 500 / 800 分。</li>
+            <li>每累计 8 行升 1 级，速度会提升。</li>
+            <li>半透明阴影是当前方块的落点预览。</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  `;
+
+  const board = tetrisCard.querySelector('[data-role="tetris-board"]');
+  for (let i = 0; i < tetrisWidth * tetrisHeight; i += 1) {
+    const cell = document.createElement('div');
+    cell.className = 'tetris-cell';
+    board.appendChild(cell);
+  }
+
+  const nextBoard = tetrisCard.querySelector('[data-role="tetris-next-board"]');
+  for (let i = 0; i < tetrisPreviewSize * tetrisPreviewSize; i += 1) {
+    const cell = document.createElement('div');
+    cell.className = 'next-cell';
+    nextBoard.appendChild(cell);
+  }
+
+  tetrisGrid.appendChild(tetrisCard);
+  state.tetris.ui = {
+    tetrisCard,
+    status: tetrisCard.querySelector('.tetris-status'),
+    score: tetrisCard.querySelector('[data-role="tetris-score"]'),
+    lines: tetrisCard.querySelector('[data-role="tetris-lines"]'),
+    level: tetrisCard.querySelector('[data-role="tetris-level"]'),
+    next: tetrisCard.querySelector('[data-role="tetris-next"]'),
+    board,
+    nextBoard,
+    startBtn: tetrisCard.querySelector('[data-role="tetris-start-btn"]'),
+    pauseBtn: tetrisCard.querySelector('[data-role="tetris-pause-btn"]'),
+    leftBtn: tetrisCard.querySelector('[data-role="tetris-left"]'),
+    rightBtn: tetrisCard.querySelector('[data-role="tetris-right"]'),
+    rotateBtn: tetrisCard.querySelector('[data-role="tetris-rotate"]'),
+    softDropBtn: tetrisCard.querySelector('[data-role="tetris-soft-drop"]'),
+    hardDropBtn: tetrisCard.querySelector('[data-role="tetris-hard-drop"]'),
+  };
+}
+
+function renderTetris() {
+  const { ui, board, active, nextPiece, score, lines, level, status } = state.tetris;
+  const statusLabel = status === 'running' ? 'Running' : status === 'paused' ? 'Paused' : status === 'game_over' ? 'Game Over' : 'Idle';
+  ui.status.innerHTML = `<span class="status-dot ${status === 'game_over' ? 'status-offline' : status === 'paused' ? 'status-waiting' : status === 'running' ? 'status-running' : 'status-waiting'}"></span>${statusLabel}`;
+  ui.score.textContent = String(score);
+  ui.lines.textContent = String(lines);
+  ui.level.textContent = String(level);
+  ui.next.textContent = nextPiece || '--';
+  ui.pauseBtn.disabled = status === 'idle' || status === 'game_over';
+  ui.pauseBtn.textContent = status === 'paused' ? '继续' : '暂停';
+
+  const controlsDisabled = status !== 'running';
+  [ui.leftBtn, ui.rightBtn, ui.rotateBtn, ui.softDropBtn, ui.hardDropBtn].forEach((button) => {
+    button.disabled = controlsDisabled;
+  });
+
+  const boardCells = Array.from(ui.board.children);
+  boardCells.forEach((cell) => {
+    cell.className = 'tetris-cell';
+  });
+
+  board.forEach((row, y) => {
+    row.forEach((value, x) => {
+      if (!value) return;
+      const cell = boardCells[y * tetrisWidth + x];
+      if (cell) cell.classList.add(`piece-${value.toLowerCase()}`);
+    });
+  });
+
+  if (active) {
+    let ghostY = active.y;
+    while (canPlaceTetrisPiece(board, active.piece, active.x, ghostY + 1, active.rotation)) {
+      ghostY += 1;
+    }
+    getTetrisCells(active.piece, active.x, ghostY, active.rotation).forEach((cell) => {
+      const ghostCell = boardCells[cell.y * tetrisWidth + cell.x];
+      if (ghostCell && ghostCell.className === 'tetris-cell') ghostCell.classList.add('piece-ghost');
+    });
+    getTetrisCells(active.piece, active.x, active.y, active.rotation).forEach((cell) => {
+      const activeCell = boardCells[cell.y * tetrisWidth + cell.x];
+      if (activeCell) {
+        activeCell.className = 'tetris-cell';
+        activeCell.classList.add(`piece-${active.piece.toLowerCase()}`);
+      }
+    });
+  }
+
+  const nextCells = Array.from(ui.nextBoard.children);
+  nextCells.forEach((cell) => {
+    cell.className = 'next-cell';
+  });
+  if (nextPiece) {
+    tetrisPieces[nextPiece][0].forEach(([x, y]) => {
+      const cell = nextCells[y * tetrisPreviewSize + x];
+      if (cell) cell.classList.add(`piece-${nextPiece.toLowerCase()}`);
+    });
+  }
+}
+
+function startTetris() {
+  const firstPiece = randomTetrisPiece();
+  const active = spawnTetrisPiece(firstPiece);
+  state.tetris.board = createEmptyTetrisBoard();
+  state.tetris.nextPiece = randomTetrisPiece();
+  state.tetris.score = 0;
+  state.tetris.lines = 0;
+  state.tetris.level = 1;
+  state.tetris.tickMs = tetrisBaseTickMs;
+  state.tetris.active = active;
+  state.tetris.status = canPlaceTetrisPiece(state.tetris.board, active.piece, active.x, active.y, active.rotation) ? 'running' : 'game_over';
+  syncTetrisTimer();
+  renderTetris();
+}
+
+function updateTetrisLevel() {
+  const nextLevel = Math.floor(state.tetris.lines / 8) + 1;
+  state.tetris.level = nextLevel;
+  state.tetris.tickMs = Math.max(160, tetrisBaseTickMs - ((nextLevel - 1) * 60));
+  syncTetrisTimer();
+}
+
+function lockTetrisPiece() {
+  const { board, active } = state.tetris;
+  getTetrisCells(active.piece, active.x, active.y, active.rotation).forEach((cell) => {
+    if (board[cell.y] && board[cell.y][cell.x] !== undefined) {
+      board[cell.y][cell.x] = active.piece;
+    }
+  });
+
+  const remainingRows = board.filter((row) => row.some((cell) => !cell));
+  const clearedLines = tetrisHeight - remainingRows.length;
+  while (remainingRows.length < tetrisHeight) {
+    remainingRows.unshift(Array(tetrisWidth).fill(''));
+  }
+  state.tetris.board = remainingRows;
+  state.tetris.lines += clearedLines;
+  state.tetris.score += [0, 100, 300, 500, 800][clearedLines] || 0;
+  updateTetrisLevel();
+
+  const nextActive = spawnTetrisPiece(state.tetris.nextPiece || randomTetrisPiece());
+  state.tetris.nextPiece = randomTetrisPiece();
+  if (canPlaceTetrisPiece(state.tetris.board, nextActive.piece, nextActive.x, nextActive.y, nextActive.rotation)) {
+    state.tetris.active = nextActive;
+  } else {
+    state.tetris.active = null;
+    state.tetris.status = 'game_over';
+    syncTetrisTimer();
+  }
+}
+
+function moveTetris(dx, dy) {
+  const { board, active, status } = state.tetris;
+  if (!active || status !== 'running') return false;
+  const nextX = active.x + dx;
+  const nextY = active.y + dy;
+  if (!canPlaceTetrisPiece(board, active.piece, nextX, nextY, active.rotation)) return false;
+  active.x = nextX;
+  active.y = nextY;
+  renderTetris();
+  return true;
+}
+
+function rotateTetris() {
+  const { board, active, status } = state.tetris;
+  if (!active || status !== 'running') return;
+  const nextRotation = (active.rotation + 1) % 4;
+  const kickOffsets = [0, -1, 1, -2, 2];
+  const nextX = kickOffsets.find((offset) => canPlaceTetrisPiece(board, active.piece, active.x + offset, active.y, nextRotation));
+  if (nextX === undefined) return;
+  active.x += nextX;
+  active.rotation = nextRotation;
+  renderTetris();
+}
+
+function hardDropTetris() {
+  if (state.tetris.status !== 'running' || !state.tetris.active) return;
+  while (moveTetris(0, 1)) {
+    state.tetris.score += 2;
+  }
+  tickTetris();
+}
+
+function tickTetris() {
+  if (state.tetris.status !== 'running' || !state.tetris.active) return;
+  if (moveTetris(0, 1)) return;
+  lockTetrisPiece();
+  renderTetris();
+}
+
+function softDropTetris() {
+  if (moveTetris(0, 1)) {
+    state.tetris.score += 1;
+    renderTetris();
+  }
+}
+
+function toggleTetrisPause() {
+  if (state.tetris.status === 'running') {
+    state.tetris.status = 'paused';
+  } else if (state.tetris.status === 'paused') {
+    state.tetris.status = 'running';
+  } else {
+    return;
+  }
+  syncTetrisTimer();
+  renderTetris();
+}
+
+function handleTetrisKeydown(event) {
+  const activeElement = document.activeElement;
+  const isEditable = activeElement?.matches('input, textarea, select, [contenteditable="true"]');
+  const isOutsideTetris = activeElement
+    && activeElement !== document.body
+    && !state.tetris.ui.tetrisCard.contains(activeElement);
+  if (isEditable || isOutsideTetris || state.tetris.status !== 'running') return;
+  if (event.key === ' ' && activeElement?.matches('button, a')) return;
+  if (event.key === 'ArrowLeft') {
+    event.preventDefault();
+    moveTetris(-1, 0);
+  } else if (event.key === 'ArrowRight') {
+    event.preventDefault();
+    moveTetris(1, 0);
+  } else if (event.key === 'ArrowDown') {
+    event.preventDefault();
+    softDropTetris();
+  } else if (event.key === 'ArrowUp') {
+    event.preventDefault();
+    rotateTetris();
+  } else if (event.key === ' ') {
+    event.preventDefault();
+    hardDropTetris();
+  } else if (event.key.toLowerCase() === 'p') {
+    event.preventDefault();
+    toggleTetrisPause();
+  }
 }
 
 async function api(service, path, options = {}) {
@@ -541,14 +925,26 @@ function bindEvents() {
 
   state.frontendReaction.ui.reactionStartBtn.addEventListener('click', startFrontendReaction);
   state.frontendReaction.ui.reactionPad.addEventListener('click', clickFrontendReaction);
+
+  state.tetris.ui.startBtn.addEventListener('click', startTetris);
+  state.tetris.ui.pauseBtn.addEventListener('click', toggleTetrisPause);
+  state.tetris.ui.leftBtn.addEventListener('click', () => moveTetris(-1, 0));
+  state.tetris.ui.rightBtn.addEventListener('click', () => moveTetris(1, 0));
+  state.tetris.ui.rotateBtn.addEventListener('click', rotateTetris);
+  state.tetris.ui.softDropBtn.addEventListener('click', softDropTetris);
+  state.tetris.ui.hardDropBtn.addEventListener('click', hardDropTetris);
+  window.addEventListener('keydown', handleTetrisKeydown);
 }
 
 function init() {
   services.forEach(cardTemplate);
   createFrontendReactionCard();
+  createTetrisCard();
   bindEvents();
   refreshMetrics();
   renderFrontendReactionCard();
+  state.tetris.board = createEmptyTetrisBoard();
+  renderTetris();
   state.snakeTimer = setInterval(tickSnakeAll, snakeTickMs);
   state.reactionTimer = setInterval(pollReactionStates, reactionPollMs);
   setInterval(refreshMetrics, metricsTickMs);
