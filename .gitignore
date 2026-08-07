@@ -7,3 +7,6 @@ python/snake-api/__pycache__/
 *.pyc
 /.idea/
 /.vscode/
+.serena/
+.agents/
+.codex-plugins/
